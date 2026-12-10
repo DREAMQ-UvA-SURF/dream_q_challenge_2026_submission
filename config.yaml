@@ -1,0 +1,87 @@
+# DREAM-Q QML — one config drives the whole workflow.
+# Pick a reduction + model combination and the hyperparameters; run:
+#     python src/pipeline.py --config config.yaml
+#
+# Supported combinations:
+#   reduction=pca   + model.qnn.encoding=amplitude   -> PCA(64) -> amplitude QNN
+#   reduction=pca   + model.qnn.encoding=angle        -> PCA(n_qubits) -> angle QNN
+#   reduction=graph + model.qnn.encoding=amplitude    -> graph embedding -> amplitude QNN
+#   reduction=pca   + model.type=classical            -> classical baseline classifier
+#   reduction=none  + model.type=classical            -> classical on full 2048-bit ECFP
+#   reduction=qaoa  + model.type=classical            -> QAOA feature selection -> classical classifier
+#
+# QAOA setup: ECFP -> training-fold ANOVA shortlist of 20 -> QAOA selects 9
+# -> append selected bits to the full ECFP vector -> RBF-SVM.
+
+run_name: qaoa_gamma001_c4_pool20_select9_seed53_4fold # Name used for saved result files.
+seed: 53 # Random seed for shuffled folds and QAOA circuit sampling.
+n_folds: 4 # Number of shared cluster-grouped cross-validation folds.
+
+# For leaderboard
+task: predict # Fit on all labeled molecules and score the unlabeled molecules.
+prediction: # Unlabeled ranking input and output.
+  csv: data/retrospective_leaderboard_set.csv # Molecules to score; this file has no labels.
+  id_col: CatalogID # Preserve this identifier in the ranked output.
+  smiles_col: RDKit_SMILES # SMILES column in the unlabeled CSV.
+  output_csv: results/retrospective_leaderboard_qaoa_gamma001_ranked.csv # Full ranking.
+
+data: # Labeled molecular dataset.
+  csv: data/retrospective_revealed_labels.csv # Input CSV path, relative to project root.
+  # folds: data/fold_assignments.csv # Shared cluster-grouped fold assignments by CatalogID. Uncomment for labeled train
+  smiles_col: RDKit_SMILES # Column containing molecular SMILES strings.
+  label_col: Label # Binary label column (1 = confirmed hit).
+  clean: true # Canonicalize SMILES; remove conflicting labels and duplicate structures.
+
+# For unlabeled
+# task: predict # Fit on all labeled molecules and score the unlabeled molecules.
+# prediction: # Unlabeled ranking input and output.
+#   csv: data/retrospective_split_nolabels.csv # Molecules to score; this file has no labels.
+#   id_col: CatalogID # Preserve this identifier in the ranked output.
+#   smiles_col: SMILES # SMILES column in the unlabeled CSV.
+#   features_table: data/retrospective_split_nolabels_features.parquet # Precomputed ECFP table built from the same unlabeled CSV.
+#   output_csv: results/retrospective_split_qaoa_best_gamma00175_ranked.csv # Full ranking.
+
+features: # Precomputed feature-table settings.
+  table: data/feature_table.parquet # Feature table built from the labeled CSV.
+  groups: [E] # Descriptor groups: E=ECFP, P=pharmacophore, R=RDKit, O=OPERA; use E only here.
+
+reduction: # Feature construction/reduction stage.
+  method: qaoa # qaoa | pca | graph | physchem | physchem_qm | none
+  qaoa: # Settings used when method is qaoa.
+    candidate_source: raw # Use preprocessed original features rather than PCA components.
+    pca_components: 12 # Candidate PCA width; ignored with candidate_source=raw.
+    candidate_features: 20 # ANOVA ranks training-fold features and shortlists the top 20.
+    n_selected: 9 # QAOA selects 9 features from the shortlist.
+    depth: 1 # QAOA p: number of alternating cost and mixer layers.
+    shots: 200 # Number of circuit measurements per cost estimate and final sampling.
+    maxiter: 100 # Maximum COBYLA iterations for optimizing QAOA angles.
+    cardinality_penalty: 2.0 # Penalizes bitstrings with a selected-feature count other than 9.
+    append_original_features: true # Append selected columns to the full preprocessed ECFP vector.
+    selected_feature_copies: 1 # Append selected bits n times
+  pca: # Used when method=pca.
+    n_components: 12 # Number of PCA components to keep.
+  graph: # Used when method=graph.
+    embed_dim: 128 # Width of each learned molecular graph embedding.
+    epochs: 50 # Graph encoder training epochs.
+    batch_size: 128 # Graph encoder mini-batch size.
+  physchem: # Used when method=physchem for RDKit physicochemical descriptors.
+    n_components: 64 # Number of descriptor features/components to retain.
+    select: anova # anova (label-based filter) or pca.
+  physchem_qm: # Used when method=physchem_qm for the alternate descriptor set.
+    n_components: 64 # Number of descriptor features/components to retain.
+    select: anova # anova (label-based filter) or pca.
+
+model: # Predictive model applied after feature construction.
+  type: classical # qnn | classical; QAOA selects features, it is not the classifier.
+  classical: # Classical classifier settings.
+    classifier: svm # svm | xgboost | random_forest | logistic.
+    parameters: # Parameters passed to the selected classifier.
+      C: 4.0 # SVM regularization strength.
+      kernel: rbf # Radial-basis-function kernel.
+      gamma: 0.01 # Best validated RBF gamma setting.
+
+imbalance: # Optional training-set class-imbalance handling.
+  method: none # none | hard_negative_mining; none uses all training rows.
+  selector: xgboost # Model that ranks negatives if mining is enabled.
+  n_negatives: 1000 # Negatives retained if mining is enabled.
+  hardness: hard # hard = most hit-like negatives; easy = clearest negatives.
