@@ -123,3 +123,12 @@ If `--ranked` is omitted, the script uses `results/retrospective_leaderboard_qao
 - [`src/plotting.py`](src/plotting.py): QAOA comparison plots.
 
 The feature-selection approach is related to Turati, Ferrari Dacrema, and Cremonesi, who formulate QAOA feature selection as a QUBO and map it to an Ising Hamiltonian: [arXiv:2211.02861](https://arxiv.org/abs/2211.02861). The objective and molecular screening evaluation here are project-specific; this repository does not reproduce that paper's experiments.
+
+## Contributors
+
+Kanlaya Berger¹, Weijie Bian¹, Shayaan Elahi¹, Barbara Plebanowicz¹
+Ceaser Aguma², David Maier², Nicolas Renaud², Ariana Torres²
+Samuel van Beek¹, Aalt-Jan van Dijk¹, Anna Heintz-Buschart¹, Szymon Szrajer¹
+
+¹ University of Amsterdam, Faculty of Science, Amsterdam, The Netherlands
+² SURF, Utrecht, The Netherlands
